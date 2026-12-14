@@ -1,19 +1,12 @@
 # This project is parked, not finished. CI exists so it stops rotting further -- it
 # catches unused imports, syntax breakage and a build that no longer completes.
 #
-# One gate is deliberately NOT run here, because it fails for a real reason and a
-# permanently red CI teaches everyone to ignore it. It is recorded so whoever picks this
-# up finds it:
+# `npm run typecheck` runs here too. It was left out while phases.ts had ~10 type
+# errors (TypeScript narrowed `current` to "preflight" because emit() reassigns it
+# through a closure, plus a strict-null error); the balked-landing fix (#8) cleared both,
+# so the gate went back in.
 #
-#   npm run typecheck  -- ~10 errors, all in packages/server/src/analyze/phases.ts.
-#     TypeScript narrows `current` to its initializer "preflight" and then reports every
-#     other case in the switch as unreachable-by-type, because emit() reassigns `current`
-#     through a closure and control-flow analysis does not track that. Plus one
-#     strict-null error at phases.ts:72. Fixing it means restructuring that loop.
-#
-# Re-enable it once that defect is fixed.
-#
-# `npm test` runs here (all 67 pass). It had been left out while
+# `npm test` runs here. It had been left out while
 # "detectPhases > normal-xc" failed; that was a simulator bug, not a detector bug: the
 # synthetic flight's ground elevation stayed at the departure field (KLOT, 679 ft) so a
 # flight landing at KIKK (630 ft) was clamped 49 ft AGL and never touched down.
@@ -45,6 +38,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
 
       - name: Build
         run: npm run build
