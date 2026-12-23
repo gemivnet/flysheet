@@ -50,6 +50,9 @@ export async function parseRawFile(
     const stats = computeSessionStats(parsed.samples, config.aircraft);
 
     return await withTransaction(pool, async (client) => {
+      /** Other files whose samples must be (re)loaded once flights are settled. */
+      const reload = new Set<number>();
+
       // Replace any earlier parse of this file (idempotence).
       const old = await client.query(
         'SELECT id, flight_id, start_ts, end_ts FROM log_sessions WHERE raw_file_id = $1',
@@ -61,6 +64,12 @@ export async function parseRawFile(
             'DELETE FROM samples WHERE flight_id = $1 AND ts BETWEEN $2 AND $3',
             [row.flight_id, row.start_ts, row.end_ts],
           );
+          const overlapping = await client.query(
+            `SELECT raw_file_id FROM log_sessions
+             WHERE flight_id = $1 AND raw_file_id <> $2 AND start_ts <= $4 AND end_ts >= $3`,
+            [row.flight_id, rawFileId, row.start_ts, row.end_ts],
+          );
+          for (const o of overlapping.rows) reload.add(o.raw_file_id as number);
         }
         await client.query('DELETE FROM log_sessions WHERE id = $1', [row.id]);
       }
@@ -89,11 +98,32 @@ export async function parseRawFile(
       );
       const sessionId = ins.rows[0].id as number;
 
-      const { changedFlightIds } = await reconcileFlights(client, config.aircraft, PARSER_VERSION);
+      const { changedFlightIds, attachedRawFileIds } = await reconcileFlights(
+        client,
+        config.aircraft,
+        PARSER_VERSION,
+      );
 
       const sess = await client.query('SELECT flight_id FROM log_sessions WHERE id = $1', [sessionId]);
       const flightId = (sess.rows[0]?.flight_id as number | null) ?? null;
       if (flightId !== null) await copySamples(client, flightId, parsed.samples);
+
+      for (const id of attachedRawFileIds) reload.add(id);
+      reload.delete(rawFileId);
+      for (const id of reload) {
+        const other = await client.query(
+          `SELECT s.flight_id, f.archive_path FROM log_sessions s JOIN raw_files f ON f.id = s.raw_file_id
+           WHERE s.raw_file_id = $1 AND s.flight_id IS NOT NULL`,
+          [id],
+        );
+        for (const row of other.rows) {
+          const log = await parseG3xCsv(
+            createReadStream(row.archive_path as string),
+            config.parameterMap,
+          );
+          await copySamples(client, row.flight_id as number, log.samples);
+        }
+      }
 
       await client.query(
         `UPDATE raw_files SET status = 'parsed', error = NULL, g3x_metadata = $2 WHERE id = $1`,
