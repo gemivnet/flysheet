@@ -37,6 +37,8 @@ export function parseG3xTimestamp(
     Number(tm[2]),
     Number(tm[3]),
   );
+  // Date.UTC rolls month 13 or hour 24 into the next year or day; such a cell is garbage.
+  if (new Date(asUtcMs).toISOString().slice(0, 19) !== `${dm[0]}T${tm[0]}`) return null;
   return new Date(asUtcMs - offsetMin * 60_000);
 }
 
