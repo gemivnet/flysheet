@@ -1,4 +1,4 @@
-import PgBoss from 'pg-boss';
+import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import type { FoqaConfig } from '../config.js';
@@ -26,7 +26,10 @@ export interface Jobs {
 /** Durable Postgres-native job queue (pg-boss): parse-file → analyze-flight. */
 export async function startJobs(opts: JobsOptions): Promise<Jobs> {
   const { pool, config, log } = opts;
-  const boss = new PgBoss({ connectionString: opts.databaseUrl });
+  // pg-boss 12 refuses to start on the schema pg-boss 10 left in 'pgboss' (it migrates from 25
+  // up, 10 stops at 24), so it gets its own. Nothing is lost with the old queue: startIngest
+  // queues unparsed files again and the loop below unanalyzed flights.
+  const boss = new PgBoss({ connectionString: opts.databaseUrl, schema: 'pgboss12' });
   boss.on('error', (err) => log.error({ err }, 'pg-boss error'));
   await boss.start();
   await boss.createQueue(QUEUE_PARSE);
@@ -59,12 +62,15 @@ export async function startJobs(opts: JobsOptions): Promise<Jobs> {
     }
   });
 
+  const waiting = await pool.query(`SELECT id FROM flights WHERE status = 'parsed' ORDER BY id`);
+  for (const row of waiting.rows) await enqueueAnalyze(row.id as number);
+
   return {
     boss,
     enqueueParse: async (rawFileId) => {
       await boss.send(QUEUE_PARSE, { rawFileId }, { retryLimit: 3, retryDelay: 15 });
     },
     enqueueAnalyze,
-    stop: () => boss.stop({ graceful: false, wait: false }),
+    stop: () => boss.stop({ graceful: false }),
   };
 }
