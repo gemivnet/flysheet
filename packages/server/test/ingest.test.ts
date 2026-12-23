@@ -10,6 +10,7 @@ import pino from 'pino';
 import { loadConfig } from '../src/config.js';
 import { dataDirs } from '../src/paths.js';
 import { startIngest } from '../src/pipeline/ingest.js';
+import { insertRawFile } from '../src/pipeline/storage.js';
 import { startJobs, type Jobs } from '../src/pipeline/jobs.js';
 import { createTestDb, type TestDb } from './helpers/testdb.js';
 
@@ -18,6 +19,10 @@ let db: TestDb;
 let jobs: Jobs;
 let watcher: FSWatcher;
 let root: string;
+
+let start: () => FSWatcher;
+let failEnqueue = false;
+let enqueueFailures = 0;
 
 const analyzed: number[] = [];
 
@@ -34,12 +39,20 @@ beforeAll(async () => {
       analyzed.push(id);
     },
   });
-  watcher = startIngest({
-    pool: db.pool,
-    dirs,
-    log: pino({ level: 'silent' }),
-    onRawFile: (id) => jobs.enqueueParse(id),
-  });
+  start = () =>
+    startIngest({
+      pool: db.pool,
+      dirs,
+      log: pino({ level: 'silent' }),
+      onRawFile: async (id) => {
+        if (failEnqueue) {
+          enqueueFailures++;
+          throw new Error('queue unavailable');
+        }
+        await jobs.enqueueParse(id);
+      },
+    });
+  watcher = start();
 });
 
 afterAll(async () => {
@@ -86,5 +99,37 @@ describe('ingest end-to-end', () => {
     });
     const raw2 = await db.pool.query('SELECT count(*) FROM raw_files');
     expect(Number(raw2.rows[0].count)).toBe(1);
+  });
+
+  it('a file whose parse job was never queued is parsed when it is dropped again', async () => {
+    const file = generateScenario('unstable-approach', { seed: 7 }).files[0]!;
+    failEnqueue = true;
+    writeFileSync(join(root, 'inbox', file.name), file.csv);
+    await waitFor(async () => enqueueFailures === 1);
+    failEnqueue = false;
+    const status = async () =>
+      (await db.pool.query('SELECT status FROM raw_files WHERE original_name = $1', [file.name])).rows[0]
+        ?.status;
+    expect(await status()).toBe('received'); // archived, registered, and stuck
+    writeFileSync(join(root, 'inbox', file.name), file.csv);
+    await waitFor(async () => (await status()) === 'parsed', 15_000);
+  });
+
+  it('files left unparsed by a crash are picked up at startup', async () => {
+    const file = generateScenario('normal-xc', { seed: 9 }).files[0]!;
+    const path = join(root, 'archive', file.name);
+    writeFileSync(path, file.csv);
+    const row = await insertRawFile(db.pool, {
+      sha256: 'left-behind',
+      originalName: file.name,
+      archivePath: path,
+      sizeBytes: file.csv.length,
+    });
+    await watcher.close();
+    watcher = start();
+    await waitFor(async () => {
+      const r = await db.pool.query('SELECT status FROM raw_files WHERE id = $1', [row!.id]);
+      return r.rows[0].status === 'parsed';
+    }, 15_000);
   });
 });
