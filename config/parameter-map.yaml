@@ -1,13 +1,16 @@
 # Maps G3X CSV header cells to canonical parameters (@foqa/shared params.ts).
 # Multiple header spellings per parameter cover G3X software-version drift.
+# A G3X Touch writes a long name ("GPS Altitude (ft)", listed here without its unit)
+# and a short one ("AltGPS"); either matches, and the short one is tried first. When two
+# columns match one parameter, the spelling listed first wins.
 # Unmapped columns are preserved in samples.extra — add a mapping here and
 # reparse to promote one.
 version: 1
 
 time:
-  date: ["Lcl Date"]
-  time: ["Lcl Time"]
-  utcOffset: ["UTCOfst", "UTC Ofst"]
+  date: ["Lcl Date", "Date"]
+  time: ["Lcl Time", "Time"]
+  utcOffset: ["UTCOfst", "UTC Ofst", "UTC Offset"]
 
 parameters:
   lat:
@@ -15,52 +18,52 @@ parameters:
   lon:
     headers: ["Longitude", "Long", "Lon"]
   alt_msl_ft:
-    headers: ["AltMSL", "Alt MSL"]
+    headers: ["AltMSL", "Alt MSL", "AltInd", "Baro Altitude"]
   alt_gps_ft:
-    headers: ["AltGPS", "GPS Alt"]
+    headers: ["AltGPS", "GPS Alt", "GPS Altitude"]
   oat_c:
-    headers: ["OAT"]
+    headers: ["OAT", "Outside Air Temp"]
   ias_kt:
-    headers: ["IAS"]
+    headers: ["IAS", "Indicated Airspeed"]
   tas_kt:
-    headers: ["TAS"]
+    headers: ["TAS", "True Airspeed"]
   gs_kt:
-    headers: ["GndSpd", "Gnd Spd", "GS"]
+    headers: ["GndSpd", "Gnd Spd", "GS", "GPS Ground Speed"]
   vsi_fpm:
-    headers: ["VSpd", "V Spd", "VSI"]
+    headers: ["VSpd", "V Spd", "VSI", "Vertical Speed"]
   pitch_deg:
     headers: ["Pitch"]
   roll_deg:
     headers: ["Roll"]
   lat_g:
-    headers: ["LatAc", "Lat Ac"]
+    headers: ["LatAc", "Lat Ac", "Lateral Acceleration"]
   norm_g:
-    headers: ["NormAc", "Norm Ac"]
+    headers: ["NormAc", "Norm Ac", "Normal Acceleration"]
   hdg_deg:
-    headers: ["HDG", "Heading"]
+    headers: ["HDG", "Heading", "Magnetic Heading"]
   track_deg:
-    headers: ["TRK", "Track"]
+    headers: ["TRK", "Track", "GPS Ground Track"]
   volts:
-    headers: ["volt1", "Volt1", "Bus Volts"]
+    headers: ["volt1", "Volt1", "Volts1", "Bus Volts", "Main Volts", "Volts M", "Volts"]
   amps:
-    headers: ["amp1", "Amp1"]
+    headers: ["amp1", "Amp1", "Amps1", "Amps"]
   fuel_qty_gal:
-    headers: ["FQtyL", "FQty"]
+    headers: ["FQtyL", "FQty", "FQty1", "Main Fuel Qty", "Fuel Qty L", "Fuel Qty"]
   fuel_flow_gph:
-    headers: ["E1 FFlow", "FFlow"]
+    headers: ["E1 FFlow", "FFlow", "Fuel Flow"]
   oil_temp_c:
-    headers: ["E1 OilT", "OilT"]
+    headers: ["E1 OilT", "OilT", "Oil Temp"]
   oil_press_psi:
-    headers: ["E1 OilP", "OilP"]
+    headers: ["E1 OilP", "OilP", "Oil Press"]
   rpm:
     headers: ["E1 RPM", "RPM"]
   coolant_temp_c:
-    headers: ["E1 CoolT", "CoolT", "E1 CHT1"]
+    headers: ["E1 CoolT", "CoolT", "Coolant Temp", "E1 CHT1", "CHT1"]
   egt1_c:
-    headers: ["E1 EGT1"]
+    headers: ["E1 EGT1", "EGT1"]
   egt2_c:
-    headers: ["E1 EGT2"]
+    headers: ["E1 EGT2", "EGT2"]
   egt3_c:
-    headers: ["E1 EGT3"]
+    headers: ["E1 EGT3", "EGT3"]
   egt4_c:
-    headers: ["E1 EGT4"]
+    headers: ["E1 EGT4", "EGT4"]

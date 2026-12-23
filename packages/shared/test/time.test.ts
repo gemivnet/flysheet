@@ -34,6 +34,14 @@ describe('parseG3xTimestamp', () => {
     expect(parseG3xTimestamp('---', '14:23:01', '-05:00')).toBeNull();
     expect(parseG3xTimestamp('2026-07-03', '--', '-05:00')).toBeNull();
   });
+
+  it('rejects impossible dates and times instead of rolling them over', () => {
+    expect(parseG3xTimestamp('2026-13-03', '14:23:01', '-05:00')).toBeNull();
+    expect(parseG3xTimestamp('0000-00-00', '14:23:01', '-05:00')).toBeNull();
+    expect(parseG3xTimestamp('2026-02-29', '14:23:01', '-05:00')).toBeNull();
+    expect(parseG3xTimestamp('2026-07-03', '24:00:00', '-05:00')).toBeNull();
+    expect(parseG3xTimestamp('2028-02-29', '23:59:59', '-05:00')).not.toBeNull();
+  });
 });
 
 describe('formatG3xLocal', () => {
