@@ -60,6 +60,10 @@ export function startIngest(opts: IngestOptions): FSWatcher {
       const dupPath = join(dirs.duplicates, name);
       await moveFile(path, dupPath);
       log.info({ file: name, sha256: sha, existingId: existing.id }, 'duplicate file moved aside');
+      // Archived but never parsed (or the parse failed): dropping it again is the retry.
+      if (existing.status === 'received' || existing.status === 'failed') {
+        await opts.onRawFile(existing.id);
+      }
       return;
     }
     const size = (await stat(path)).size;
@@ -86,6 +90,14 @@ export function startIngest(opts: IngestOptions): FSWatcher {
     log.info({ file: name, rawFileId: row.id, archivePath }, 'file archived');
     await opts.onRawFile(row.id);
   };
+
+  // A stop between registering a file and queueing its job leaves it 'received' with no job.
+  // Parsing twice is harmless, so queue every such file again.
+  const requeueUnparsed = async (): Promise<void> => {
+    const res = await pool.query(`SELECT id FROM raw_files WHERE status = 'received' ORDER BY id`);
+    for (const row of res.rows) await opts.onRawFile(row.id as number);
+  };
+  void requeueUnparsed().catch((err) => log.error({ err }, 'could not requeue unparsed files'));
 
   watcher.on('add', (path) => {
     void handleFile(path).catch((err) => {
