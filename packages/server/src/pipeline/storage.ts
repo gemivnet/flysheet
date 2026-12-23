@@ -56,15 +56,23 @@ function csvEscape(v: string): string {
   return `"${v.replaceAll('"', '""')}"`;
 }
 
-/** Bulk-load canonical samples for one flight via COPY (not INSERT). */
+/**
+ * Bulk-load canonical samples for one flight via COPY (not INSERT). Must run inside a
+ * transaction. Overlapping files repeat timestamps: a value the flight already has is kept, and
+ * one it lacks (the row a power cut tore, in the partial copy) is filled in.
+ */
 export async function copySamples(
   client: pg.PoolClient,
   flightId: number,
   samples: Sample[],
 ): Promise<void> {
   if (samples.length === 0) return;
+  await client.query(
+    'CREATE TEMP TABLE IF NOT EXISTS samples_load (LIKE samples INCLUDING DEFAULTS) ON COMMIT DROP',
+  );
+  await client.query('TRUNCATE samples_load');
   const target = client.query(
-    copyFrom(`COPY samples (${SAMPLE_COLS.join(', ')}) FROM STDIN WITH (FORMAT csv)`),
+    copyFrom(`COPY samples_load (${SAMPLE_COLS.join(', ')}) FROM STDIN WITH (FORMAT csv)`),
   );
   function* rows(): Generator<string> {
     for (const s of samples) {
@@ -78,4 +86,13 @@ export async function copySamples(
     }
   }
   await pipeline(Readable.from(rows()), target);
+  const cols = SAMPLE_COLS.join(', ');
+  const fill = [
+    ...SAMPLE_PARAMS.map((p) => `${p.name} = COALESCE(samples.${p.name}, EXCLUDED.${p.name})`),
+    'extra = EXCLUDED.extra || samples.extra',
+  ].join(', ');
+  await client.query(
+    `INSERT INTO samples (${cols}) SELECT ${cols} FROM samples_load
+     ON CONFLICT (flight_id, ts) DO UPDATE SET ${fill}`,
+  );
 }
